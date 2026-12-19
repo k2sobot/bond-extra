@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<html lang="en-ZA">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bond extra</title>
+<meta name="description" content="What a fixed extra monthly payment does to a South African home loan: the interest it takes off, and how many months the loan finishes sooner.">
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #f6f3ee; color: #1c1917; font: 16px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; overflow-x: hidden; }
+  .wrap { max-width: 40rem; margin: 0 auto; padding: 28px 16px 64px; }
+  .banner { font-size: .85rem; color: #57534e; margin: 0 0 16px; }
+  .card { background: #fff; border: 1px solid #e7e5e4; border-radius: 12px; overflow: hidden; }
+  .head { background: #1c1917; color: #fff; padding: 18px 20px; }
+  .head h1 { margin: 0; font-size: 1.35rem; font-weight: 650; letter-spacing: -0.02em; }
+  .head p { margin: 4px 0 0; font-size: .85rem; color: #d6d3d1; }
+  .body { padding: 20px; display: grid; gap: 14px; }
+  label { display: block; font-size: .82rem; font-weight: 650; margin: 0 0 6px; }
+  input[type="number"] { width: 100%; min-height: 44px; padding: 10px 12px; border: 1px solid #d6d3d1; border-radius: 8px; font-size: 16px; background: #fff; color: #1c1917; }
+  input:focus { outline: none; border-color: #9a3412; box-shadow: 0 0 0 3px rgba(154,52,18,.15); }
+  .hint, .fine { font-size: .78rem; color: #57534e; margin: 8px 0 0; }
+  .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .below { padding: 0 20px 20px; }
+  .hero { margin: 0 0 8px; }
+  .hero b { display: block; font-size: 1.7rem; line-height: 1.2; color: #9a3412; font-weight: 700; overflow-wrap: anywhere; }
+  .when { margin: 0 0 8px; overflow-wrap: anywhere; }
+  .row { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 8px 0; border-top: 1px solid #f5f5f4; }
+  .row span { color: #57534e; }
+  .err { color: #9f1239; font-weight: 650; margin: 0; }
+  .note { font-size: .78rem; color: #57534e; margin: 16px 0 0; }
+</style>
+</head>
+<body>
+<div class="wrap">
+<p class="banner">A home loan in South Africa. Not a bank quote. The rate stays where you type it.</p>
+<div class="card">
+  <div class="head">
+    <h1>Bond extra</h1>
+    <p>What a fixed extra payment takes off the interest, and how much sooner the loan ends.</p>
+  </div>
+  <form class="body" id="f" autocomplete="off">
+    <div>
+      <label for="owing">Still owed</label>
+      <input id="owing" type="number" min="0" max="50000000" step="0.01" value="1500000" inputmode="decimal">
+    </div>
+    <div>
+      <label for="rate">Interest rate, percent a year</label>
+      <input id="rate" type="number" min="0" max="40" step="0.01" value="10.75" inputmode="decimal">
+      <p class="hint">Starts at 10,75%, the prime lending rate published for 18 December 2026. Use the rate on the bond statement. That is prime plus or minus the margin.</p>
+    </div>
+    <div class="pair">
+      <div>
+        <label for="years">Years left</label>
+        <input id="years" type="number" min="0" max="40" step="1" value="20" inputmode="numeric">
+      </div>
+      <div>
+        <label for="months">Plus months</label>
+        <input id="months" type="number" min="0" max="11" step="1" value="0" inputmode="numeric">
+      </div>
+    </div>
+    <div>
+      <label for="extra">Extra every month</label>
+      <input id="extra" type="number" min="0" max="50000000" step="0.01" value="1000" inputmode="decimal">
+      <p class="hint">Added to the instalment, from the next payment, until the balance is gone.</p>
+    </div>
+  </form>
+  <div class="below" id="out" aria-live="polite"></div>
+</div>
+</div>
+<script src="calc.js"></script>
+<script>
+(function () {
+  var A = window.BondExtra;
+  var out = document.getElementById("out");
+  var form = document.getElementById("f");
+
+  function esc(s) {
+    return String(s)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  }
+
+  function parseDecimal(raw, places) {
+    var t = String(raw).trim().replace(/\s/g, "").replace(",", ".");
+    if (t === "") return { empty: true };
+    if (!/^\d+(\.\d+)?$/.test(t)) return { bad: true };
+    var bits = t.split(".");
+    if (bits[1] && bits[1].length > places) return { bad: true };
+    var frac = bits[1] || "";
+    while (frac.length < places) frac += "0";
+    var n = Number(bits[0] + frac);
+    if (!Number.isSafeInteger(n)) return { bad: true };
+    return { n: n };
+  }
+
+  function parseWhole(raw, max) {
+    var t = String(raw).trim();
+    if (t === "") return { empty: true };
+    if (!/^\d+$/.test(t)) return { bad: true };
+    var n = Number(t);
+    if (!Number.isSafeInteger(n) || n > max) return { bad: true };
+    return { n: n };
+  }
+
+  function row(name, value) {
+    return '<div class="row"><span>' + esc(name) + '</span><b>' + esc(value) + '</b></div>';
+  }
+
+  function show(html, data) {
+    out.innerHTML = html;
+    var keys = ["ok", "saved", "sooner", "instalment", "months", "with"];
+    keys.forEach(function (k) {
+      if (data && data[k] !== undefined && data[k] !== null) out.dataset[k] = String(data[k]);
+      else delete out.dataset[k];
+    });
+  }
+
+  function render() {
+    var owing = parseDecimal(document.getElementById("owing").value, 2);
+    var rate = parseDecimal(document.getElementById("rate").value, 2);
+    var years = parseWhole(document.getElementById("years").value, 40);
+    var months = parseWhole(document.getElementById("months").value, 11);
+    var extra = parseDecimal(document.getElementById("extra").value, 2);
+    if (owing.empty || rate.empty || years.empty || months.empty || extra.empty) {
+      show('<p class="err">Fill in the balance, the rate, the term, and the extra.</p>', { ok: "no" });
+      return;
+    }
+    if (owing.bad || rate.bad || years.bad || months.bad || extra.bad) {
+      show('<p class="err">Use numbers only. Rands and the rate take at most two decimals. Months left on top of the years stop at 11.</p>', { ok: "no" });
+      return;
+    }
+    var term = years.n * 12 + months.n;
+    var result = A.quote({
+      principalCents: owing.n,
+      hundredths: rate.n,
+      months: term,
+      extraCents: extra.n
+    });
+    if (!result.ok) {
+      show('<p class="err">' + esc(result.reason) + '</p>', { ok: "no" });
+      return;
+    }
+    var hero;
+    var sub;
+    if (result.extraCents === 0) {
+      hero = "No extra. Interest still to pay is " + A.formatRands(result.baseInterestCents) + ".";
+      sub = "The loan runs " + A.formatSpan(result.baseMonths) + " at " + A.formatRands(result.instalmentCents) + " a month.";
+    } else if (result.soonerMonths === 0) {
+      hero = A.formatRands(result.savedCents) + " less interest.";
+      sub = "The extra does not drop a whole month. The loan still runs " + A.formatSpan(result.baseMonths) + ".";
+    } else {
+      hero = A.formatRands(result.savedCents) + " less interest.";
+      sub = A.formatSpan(result.soonerMonths) + " sooner. " + A.formatSpan(result.extraMonths) + " left, instead of " + A.formatSpan(result.baseMonths) + ".";
+    }
+    var note = "";
+    if (result.baseMonths < result.termMonths) {
+      note = " At this balance the instalment clears the loan in " + A.formatSpan(result.baseMonths) + ", inside the term you typed.";
+    }
+    var html = ''
+      + '<p class="hero"><b>' + esc(hero) + '</b></p>'
+      + '<p class="when">' + esc(sub) + '</p>'
+      + row("Instalment", A.formatRands(result.instalmentCents))
+      + row("With the extra", A.formatRands(result.withExtraCents))
+      + row("Interest if nothing changes", A.formatRands(result.baseInterestCents))
+      + row("Interest with the extra", A.formatRands(result.extraInterestCents))
+      + '<p class="note">Interest is worked once a month on what is still owed, to the nearest cent. The instalment is the smallest payment that clears the balance inside the term. You stop when it is clear, so you do not keep paying the old instalment for the months you skipped. Fees, insurance, and a later change in the rate are not in here. A bank that works the interest daily will differ. An access bond keeps this only if the extra stays in. Bond interest on a home you live in is not claimed back from tax. This page does not price a rental.' + esc(note) + '</p>';
+    show(html, {
+      ok: "yes",
+      saved: result.savedCents,
+      sooner: result.soonerMonths,
+      instalment: result.instalmentCents,
+      months: result.extraMonths,
+      with: result.withExtraCents
+    });
+  }
+
+  form.addEventListener("submit", function (event) { event.preventDefault(); });
+  form.addEventListener("input", render);
+  render();
+})();
+</script>
+</body>
+</html>
